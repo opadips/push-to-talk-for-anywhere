@@ -68,13 +68,22 @@ jobs:
             test: false
           - id: macos-arm64
             name: macOS Apple Silicon (arm64)
+            # macos-latest is the arm64 image; it also had long queue times
+            # during capacity crunches, so the Intel job must not add a
+            # second request to that same pool.
             os: macos-latest
             target: aarch64-apple-darwin
             arch: arm64
             test: true
           - id: macos-intel
             name: macOS Intel (x86_64)
-            os: macos-latest
+            # Build on a native Intel image instead of cross-compiling on a
+            # second arm64 runner: GitHub cancelled the Intel job in run
+            # 50808197697 after it never acquired one of the constrained
+            # arm64 runners ("The job was not acquired by Runner of type
+            # hosted even after multiple attempts"). macos-15-intel is the
+            # last hosted x86_64 macOS image (supported through August 2027).
+            os: macos-15-intel
             target: x86_64-apple-darwin
             arch: intel
             test: true
@@ -412,7 +421,7 @@ jobs:
 
           Each archive contains the \`push-to-talk-for-anywhere\` tray app plus the \`ptt\` command-line tool and README. Checksums are in \`SHA256SUMS.txt\`.
 
-          Windows: to use the hotkey while a program that runs as administrator has focus, run push-to-talk-for-anywhere as administrator too.
+          Windows: the app asks for administrator rights at launch (UAC), which lets the hotkey keep working while an administrator window has focus. Declining the prompt still runs the app, but only for ordinary windows. "Start automatically at login" uses a Task Scheduler logon task with the highest privileges, so logging in needs no prompt.
 
           ---
           NOTES

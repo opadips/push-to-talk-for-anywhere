@@ -27,13 +27,19 @@ job that collects the packages.
 2. Builds the UI, then runs the same checks as CI: `cargo fmt --check`,
    `cargo clippy -D warnings`, `cargo test`.
 3. `cargo build --release --locked`, then packs, per runner:
-   - `windows-latest`: `push-to-talk-for-anywhere-vX.Y.Z-windows-x64.zip`
-     (`push-to-talk-for-anywhere.exe`, `ptt.exe`, README) plus the bare
-     `push-to-talk-for-anywhere-vX.Y.Z-windows-x64.exe`,
-   - `ubuntu-22.04`: `push-to-talk-for-anywhere-vX.Y.Z-linux-x64.tar.gz`
-     (`push-to-talk-for-anywhere`, `ptt`, README),
-   - `macos-latest`: `push-to-talk-for-anywhere-vX.Y.Z-macos-arm64.zip`
-     (`push-to-talk-for-anywhere`, `ptt`, README).
+   - Windows x64 on `windows-latest`: `…-windows-amd64.zip/.exe`
+     (`push-to-talk-for-anywhere.exe`, `ptt.exe`, README), also copied to
+     the `…-windows-x64.*` names,
+   - Windows ARM64 on `windows-latest` (MSVC cross-compile):
+     `…-windows-arm64.zip/.exe`,
+   - macOS Apple Silicon on `macos-latest`: `…-macos-arm64.zip`,
+   - macOS Intel on `macos-15-intel`: `…-macos-intel.zip`, also copied to
+     `…-macos-x64.zip`,
+   - Linux amd64 on `ubuntu-22.04`: `…-linux-amd64.tar.gz`, also copied to
+     `…-linux-x64.tar.gz`,
+   - Linux arm64 on `ubuntu-24.04-arm`: `…-linux-arm64.tar.gz`,
+   - Linux armv7 on `ubuntu-22.04` (armhf cross-compile):
+     `…-linux-armv7.tar.gz`.
    The tar.gz/zip are plain, runnable archives.
 4. Only if every runner passed: the `publish` job merges the packages into
    one `SHA256SUMS.txt` (also covering the Windows-only files), and commits
@@ -51,10 +57,13 @@ finds `Cargo.toml` already updated and finishes the job.
   branch is protected so that the Actions bot cannot push to it, either allow
   it to bypass the rule or push the version bump with a personal access token
   stored as a secret.
-- The release job runs as a matrix on `windows-latest`, `ubuntu-22.04` and
-  `macos-latest`; all three gates must pass on all platforms. The Linux
-  runner installs the standard Tauri system packages before it builds;
-  the Windows and macOS runners need nothing extra.
+- The release build is a matrix on `windows-latest`, `macos-latest` (arm64),
+  `macos-15-intel`, `ubuntu-22.04` and `ubuntu-24.04-arm`. The macOS Intel
+  job must stay on the `macos-15-intel` label: with `macos-latest` both
+  macOS jobs request the constrained arm64 pool, and GitHub cancelled the
+  Intel one before it ever got a runner. The Linux runners install the
+  standard Tauri system packages before they build; the Windows and macOS
+  runners need nothing extra.
 
 Each platform builds and gates independently. If one runner fails, nothing is
 released — re-run and the surviving work is reused from cache. There is no
