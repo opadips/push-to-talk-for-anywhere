@@ -1123,12 +1123,35 @@ mod tests {
             enabled: true,
             volume: 0.8,
         });
-        // Orders are read on the worker's next wake-up, before the next press
-        // is looked at — so the press below already sees the new volume.
-        std::thread::sleep(Duration::from_millis(150));
-        source.press(InputEvent::BindingDown);
-        assert!(wait_until(|| player.played().len() == 3));
-        assert_eq!(player.played()[2], (Cue::Start, 0.8));
+        // Orders are drained after an event and on the worker's next 50 ms
+        // wake-up. Under CI load that wake-up can take longer than any fixed
+        // sleep (the macOS Intel runner hit exactly this), so probe with
+        // press/release pairs until a Start cue carries the new volume. Once
+        // one press reached the worker, the pending SetSounds was drained
+        // right after it, so the next pair plays at 0.8.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let before = player.played().len();
+            source.press(InputEvent::BindingDown);
+            source.press(InputEvent::BindingUp);
+            assert!(
+                wait_until(|| player.played().len() >= before + 2),
+                "the press produced its start and stop cues"
+            );
+            let played = player.played();
+            if played[before] == (Cue::Start, 0.8) {
+                break;
+            }
+            assert_eq!(
+                played[before],
+                (Cue::Start, 0.3),
+                "a cue with an unexpected volume"
+            );
+            assert!(
+                Instant::now() < deadline,
+                "the new sound settings never took effect"
+            );
+        }
         session.stop().unwrap();
     }
 }
