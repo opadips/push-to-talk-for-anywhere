@@ -462,7 +462,7 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
     std::thread::spawn(move || crate::tray::poll(handle, tray, toggle));
 
-    sync_autostart(app.handle(), config.app.start_with_windows);
+    crate::autostart::sync(app.handle(), config.app.start_with_windows);
 
     // The window always exists (a second launch focuses it), it is just not
     // visible yet — `start_hidden` decides whether it shows at start-up.
@@ -475,27 +475,4 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     crate::overlay::sync_overlay(app.handle());
 
     Ok(())
-}
-
-/// Start-with-Windows follows `config.toml` (plan §8: the file decides).
-/// A failure is logged, never fatal — the checkbox stays truthful in the UI
-/// on the next save.
-fn sync_autostart(app: &AppHandle, enabled: bool) {
-    use tauri_plugin_autostart::ManagerExt;
-
-    let outcome = {
-        let autolaunch = app.autolaunch();
-        if enabled {
-            autolaunch.enable()
-        } else {
-            autolaunch.disable()
-        }
-    };
-    match outcome {
-        Ok(()) => info!(
-            "start-with-Windows is {}",
-            if enabled { "on" } else { "off" }
-        ),
-        Err(error) => warn!("cannot update start-with-Windows: {error}"),
-    }
 }

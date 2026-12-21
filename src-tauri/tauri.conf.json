@@ -14,9 +14,9 @@
         "label": "main",
         "title": "Push-to-Talk Settings",
         "minWidth": 520,
-        "minHeight": 520,
+        "minHeight": 560,
         "width": 960,
-        "height": 700,
+        "height": 640,
         "visible": false
       }
     ],

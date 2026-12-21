@@ -169,19 +169,24 @@ impl Session {
         }
         let mut context = Context::new_with_proplist(&mainloop, CLIENT_NAME, &proplist)
             .ok_or_else(|| Error::Backend("cannot create the PulseAudio context".into()))?;
-        // NOFAIL | NOAUTOSPAWN: never *spawn* a daemon merely to mute
-        // something — a machine without a sound server has nothing to mute.
+        // Allow libpulse to autospawn a daemon: on a bare X11 session (no
+        // desktop session manager) PulseAudio may not be running yet, and
+        // refusing to start it left the app with no sound server to talk to
+        // at all. On PipeWire the connection goes to pipewire-pulse instead
+        // (socket-activated where available), so nothing is spawned there.
         context
-            .connect(None, FlagSet::NOFAIL | FlagSet::NOAUTOSPAWN, None)
+            .connect(None, FlagSet::NOFLAGS, None)
             .map_err(|PAErr(code)| {
-                Error::Backend(format!("cannot connect to the PulseAudio server ({code})"))
+                Error::Backend(format!(
+                    "cannot connect to the PulseAudio/PipeWire-Pulse sound server ({code}) — make sure pulseaudio or pipewire-pulse is installed and running"
+                ))
             })?;
         loop {
             match context.get_state() {
                 ContextState::Ready => break,
                 ContextState::Failed | ContextState::Terminated => {
                     return Err(Error::Backend(format!(
-                        "the PulseAudio connection failed: {:?}",
+                        "the PulseAudio/PipeWire-Pulse sound server is not reachable — make sure pulseaudio or pipewire-pulse is installed and running ({:?})",
                         context.get_state()
                     )));
                 }
@@ -304,9 +309,14 @@ pub(crate) fn microphone_from_source(source: &SourceRow) -> Option<DeviceInfo> {
 /// endpoint ids.
 pub(crate) fn find_source<'a>(sources: &'a [SourceRow], requested: &str) -> Result<&'a SourceRow> {
     if requested == DEFAULT_DEVICE {
+        // Only a real microphone can be the default *capture device*. A
+        // server can report a sink monitor as its default source (the
+        // PipeWire fallback `auto_null.monitor` does exactly that), and it
+        // is filtered out of the device list — picking it here would make
+        // the dropdown's "System default" fail while the list looks fine.
         return sources
             .iter()
-            .find(|source| source.is_default)
+            .find(|source| source.is_default && source.monitor_of_sink.is_none())
             .ok_or(Error::NoDefaultDevice);
     }
     sources
@@ -322,6 +332,31 @@ pub(crate) fn find_source<'a>(sources: &'a [SourceRow], requested: &str) -> Resu
 pub(crate) fn stamp_defaults(sources: &mut [SourceRow], default_source: Option<&str>) {
     for source in sources {
         source.is_default = default_source == Some(source.id.as_str());
+    }
+}
+
+/// Make sure "System default" always resolves when there *is* a microphone.
+///
+/// Some setups leave no usable default: PipeWire before its session manager
+/// has chosen one, right after the default device was unplugged, or — as its
+/// `auto_null` fallback does — with the default-source name pointing at a
+/// sink *monitor*, which is never a microphone the user can talk into and is
+/// filtered out of the device list. Without this fallback every `get_mute`/
+/// `set_mute` with the default device id failed with "no default capture
+/// device available", so the app looked like it could not see the audio
+/// hardware at all. The first non-monitor source takes the default role.
+pub(crate) fn stamp_fallback_default(sources: &mut [SourceRow]) {
+    let usable_default = sources
+        .iter()
+        .any(|source| source.is_default && source.monitor_of_sink.is_none());
+    if usable_default {
+        return;
+    }
+    if let Some(first) = sources
+        .iter_mut()
+        .find(|source| source.monitor_of_sink.is_none())
+    {
+        first.is_default = true;
     }
 }
 
@@ -366,6 +401,7 @@ fn enumerate(session: &mut Session, deadline: Instant) -> Result<Vec<SourceRow>>
         }
         let default_source = gathered.default_source.take();
         stamp_defaults(&mut gathered.sources, default_source.as_deref());
+        stamp_fallback_default(&mut gathered.sources);
         gathered.sources.clone()
     };
     Ok(sources)
@@ -437,7 +473,10 @@ fn write_mute(
 
 #[cfg(test)]
 mod tests {
-    use super::{find_source, microphone_from_source, microphones, stamp_defaults, SourceRow};
+    use super::{
+        find_source, microphone_from_source, microphones, stamp_defaults, stamp_fallback_default,
+        SourceRow,
+    };
     use crate::audio::DEFAULT_DEVICE;
     use crate::error::Error;
 
@@ -513,6 +552,59 @@ mod tests {
         let defaults: Vec<_> = sources.iter().filter(|s| s.is_default).collect();
         assert_eq!(defaults.len(), 1);
         assert_eq!(defaults[0].id, "usb.mic");
+    }
+
+    #[test]
+    fn missing_default_name_falls_back_to_the_first_real_source() {
+        // PipeWire's pulse server can list sources while no default-source
+        // name is reported. "System default" must still find a microphone —
+        // the first non-monitor source — instead of saying there is none.
+        let mut sources = plausible_server();
+        for source in &mut sources {
+            source.is_default = false;
+        }
+        stamp_fallback_default(&mut sources);
+        let picked = find_source(&sources, DEFAULT_DEVICE).expect("a fallback default exists");
+        assert_eq!(picked.id, "alsa_input.pci.mic");
+        assert!(microphones(&sources).iter().any(|device| device.is_default));
+    }
+
+    #[test]
+    fn a_reported_default_is_never_overridden_by_the_fallback() {
+        let mut sources = plausible_server();
+        stamp_fallback_default(&mut sources);
+        let defaults: Vec<_> = sources.iter().filter(|source| source.is_default).collect();
+        assert_eq!(defaults.len(), 1);
+        assert_eq!(defaults[0].id, "bluez_input headset");
+    }
+
+    #[test]
+    fn a_default_pointing_at_a_monitor_falls_back_to_a_real_source() {
+        // What PipeWire's auto_null setup does: the server's default source
+        // name is the monitor of a sink. The monitor is not listed as a
+        // microphone, so it must not be what "System default" resolves to.
+        let mut sources = plausible_server();
+        for source in &mut sources {
+            source.is_default = false;
+        }
+        sources[0].is_default = true;
+        stamp_fallback_default(&mut sources);
+        let picked = find_source(&sources, DEFAULT_DEVICE).expect("a real fallback exists");
+        assert_eq!(picked.id, "alsa_input.pci.mic");
+        let devices = microphones(&sources);
+        assert_eq!(
+            devices.iter().filter(|device| device.is_default).count(),
+            1,
+            "the list shows exactly one default, and it is a microphone"
+        );
+    }
+
+    #[test]
+    fn only_monitor_sources_get_no_fallback_default() {
+        let mut sources = vec![row("sink.monitor", Some("Monitor"), Some(0), false)];
+        stamp_fallback_default(&mut sources);
+        assert!(!sources[0].is_default);
+        assert!(find_source(&sources, DEFAULT_DEVICE).is_err());
     }
 
     #[test]

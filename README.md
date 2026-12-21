@@ -67,7 +67,7 @@ Download the archive for your operating system from the [Releases](https://githu
 ### Windows (10 / 11)
 - Download `push-to-talk-for-anywhere-vX.Y.Z-windows-x64.zip` (or the standalone `...-windows-x64.exe`).
 - Unzip and run `push-to-talk-for-anywhere.exe`.
-- *Note:* If the active application you are talking into runs with elevated/administrator privileges, run `push-to-talk-for-anywhere.exe` as administrator too so Windows allows the global input hook to function while that window has focus.
+- **Administrator prompt:** the app restarts itself elevated at launch (click **Yes** on the Windows UAC prompt). That is what lets the global input hook keep working while an elevated window — Task Manager, an administrator terminal, an installer — has focus; Windows does not deliver those keystrokes to a non-elevated hook. If you decline the prompt the app still runs and works in ordinary windows. "Start automatically at login" uses a Task Scheduler logon task with the highest privileges, so logging in needs no prompt.
 
 ### Linux (X11)
 - Download `push-to-talk-for-anywhere-vX.Y.Z-linux-x64.tar.gz`.
@@ -91,6 +91,12 @@ Download the archive for your operating system from the [Releases](https://githu
     ```bash
     sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0 libpulse0 libxdo3
     ```
+    If the app reports `libpulse-simple.so.0: cannot open shared object file`, also install
+    `libpulse-simple0` (Ubuntu 22.04/24.04 ship the simple API as a separate package).
+  - **Audio server:** PulseAudio or PipeWire's `pipewire-pulse` must be running; the app
+    connects to it directly and will say so in the Microphone card if it cannot. A "System
+    default" source that points at a monitor (PipeWire's `auto_null.monitor`, for example)
+    falls back to the first real microphone instead of leaving the device list empty.
   - **Key Blocking (Swallowing):** To allow the app to intercept and swallow bound keys before other apps see them, your user needs read/write access to `/dev/input/event*` and `/dev/uinput`:
     ```bash
     sudo usermod -aG input,uinput $USER
@@ -199,10 +205,17 @@ source). A few things differ per platform:
 - **Bindables.** On Linux, mouse buttons X1/X2 (side buttons) cannot be bound —
   only Left/Middle/Right reach the backend. Left, Right and Middle work the
   same everywhere.
-- **Autostart at login.** Windows writes a registry run key
-  (`HKCU\...\CurrentVersion\Run`), Linux installs a desktop entry in
-  `~/.config/autostart`, macOS builds a LaunchAgent. Same setting, per-OS
-  mechanism.
+- **Administrator rights (Windows).** The tray app and `ptt ptt` restart
+  themselves elevated through UAC, because Windows' UIPI otherwise keeps a
+  normal-process hook from seeing input while an administrator window is in
+  front. Declining the prompt still runs them, with push-to-talk limited to
+  ordinary windows. `ptt devices`, `ptt mute`, `ptt status` and the like do
+  not need elevation.
+- **Autostart at login.** Windows registers a Task Scheduler logon task that
+  runs with the highest privileges (no UAC prompt at logon); older releases
+  used the `HKCU\...\CurrentVersion\Run` key and that entry is removed on
+  start-up. Linux installs a desktop entry in `~/.config/autostart`, macOS
+  builds a LaunchAgent. Same setting, per-OS mechanism.
 - **Tray click.** Windows and macOS: left click opens settings, right click
   opens the menu. Linux desktops open the menu on left click too — right
   click does the same.

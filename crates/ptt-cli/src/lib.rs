@@ -7,6 +7,8 @@
 /// The backends each desktop wires in (spec §2/§3/§5).
 pub mod backends;
 pub mod cli;
+#[cfg(windows)]
+pub mod elevate;
 pub mod instance;
 pub mod logging;
 pub mod ptt;

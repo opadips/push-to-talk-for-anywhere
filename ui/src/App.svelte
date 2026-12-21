@@ -73,6 +73,8 @@
   let settings = $state<Config | null>(null); // what is on disk
   let form = $state<Config | null>(null); // what the user is editing
   let devices = $state<DeviceInfo[]>([]);
+  let devicesLoaded = $state(false);
+  let deviceError = $state<string | null>(null);
   let status = $state<UiStatus | null>(null);
   let label = $state("");
   let toggleLabel = $state("");
@@ -171,11 +173,27 @@
     return JSON.parse(JSON.stringify(value)) as T;
   }
 
+  /// Ask the audio backend for its capture devices. A failure is kept and
+  /// shown in the Microphone card instead of being swallowed: an empty
+  /// dropdown with no explanation is what made Linux setups with a missing
+  /// sound server look as if the app could not detect any audio hardware.
+  async function loadDevices() {
+    try {
+      devices = await invoke<DeviceInfo[]>("get_devices");
+      deviceError = null;
+    } catch (error) {
+      devices = [];
+      deviceError = String(error);
+    } finally {
+      devicesLoaded = true;
+    }
+  }
+
   onMount(async () => {
     try {
       settings = await invoke<Config>("get_settings");
       form = clone(settings);
-      devices = await invoke<DeviceInfo[]>("get_devices").catch(() => []);
+      await loadDevices();
       status = await invoke<UiStatus>("get_status");
       label = await labelFor(form);
       toggleLabel = await toggleLabelFor(form);
@@ -740,6 +758,17 @@
             {/if}
           </select>
         </label>
+        {#if deviceError}
+          <p class="warn device-message">
+            Could not list microphones: {deviceError}
+            <button class="link" onclick={loadDevices}>Retry</button>
+          </p>
+        {:else if devicesLoaded && devices.length === 0}
+          <p class="note device-message">
+            No microphones were reported by the audio system.
+            <button class="link" onclick={loadDevices}>Refresh</button>
+          </p>
+        {/if}
         <label class="field">
           <span class="label">
             Release delay <span class="value">{form.audio.release_delay_ms} ms</span>
@@ -803,7 +832,7 @@
           <label class="field">
             <span class="label">Show</span>
             <select bind:value={form.overlay.mode} disabled={!form.overlay.enabled}>
-              <option value="talk-only">Only while talking</option>
+              <option value="talk-only">While talking</option>
               <option value="always">Always (dim while muted)</option>
             </select>
           </label>
@@ -870,7 +899,7 @@
 
 <style>
   :global(html) {
-    font-size: 13px;
+    font-size: 14px;
   }
   :global(body) {
     margin: 0;
@@ -895,7 +924,12 @@
     display: flex;
     flex-direction: column;
     gap: 0.9rem;
+    /* Fill the window: the card grid below grows into whatever height is
+       left over instead of leaving a band of empty background at the
+       bottom on a default-sized (or larger) window. Short windows scroll. */
+    height: 100vh;
     min-height: 100vh;
+    overflow-y: auto;
     box-sizing: border-box;
   }
   header {
@@ -953,7 +987,7 @@
     text-transform: uppercase;
     letter-spacing: 0.1em;
     color: var(--muted);
-    margin: 0 0 0.9rem;
+    margin: 0;
     font-weight: 600;
   }
   h2 svg {
@@ -1025,12 +1059,25 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.9rem;
     align-items: stretch;
+    /* Take all the vertical space left below the header, and share it
+       evenly between the rows (also on the narrower two-row/one-column
+       layouts). minmax(min-content, 1fr) keeps the cards from clipping
+       their controls; the page scrolls if the window is too short. */
+    flex: 1 1 auto;
+    grid-auto-rows: minmax(min-content, 1fr);
   }
   section {
     background: var(--card);
     border: 1px solid var(--line);
     border-radius: 10px;
-    padding: 0.95rem 1.05rem 1.05rem;
+    padding: 1rem 1.1rem 1.1rem;
+    /* Cards are columns, and on a tall window their controls spread over
+       the full card height with a minimum gap instead of bunching up at the
+       top and leaving the bottom of every card blank. */
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    justify-content: space-between;
   }
   .hotkeys {
     grid-column: span 2;
@@ -1039,13 +1086,25 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.75rem;
+    flex: 1;
   }
   .binding-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
     background: var(--inset);
     border: 1px solid var(--line);
     border-radius: 8px;
     padding: 0.75rem 0.8rem 0.85rem;
     min-width: 0;
+  }
+  .binding-card .switch-row,
+  .binding-card .note,
+  .binding-card .warn {
+    align-self: stretch;
+  }
+  .binding-card .switch-row {
+    margin-top: auto;
   }
   .bind-row {
     display: flex;
@@ -1089,11 +1148,7 @@
     flex-direction: column;
     gap: 0.4rem;
     font-size: 0.88rem;
-    margin-top: 0.8rem;
     min-width: 0;
-  }
-  .field:first-of-type {
-    margin-top: 0;
   }
   .label {
     display: flex;
@@ -1111,10 +1166,9 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.6rem;
-    margin-top: 0.8rem;
   }
-  .pair .field {
-    margin-top: 0;
+  .device-message {
+    margin: 0;
   }
   .warn,
   .hold-hint,

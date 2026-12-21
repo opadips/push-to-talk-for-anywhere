@@ -185,8 +185,11 @@ Launch `target\release\ptt-tool.exe` (start with no `ptt.exe` session running).
       is louder/quieter; 0% is silent. Untick "Play the talk / release
       sounds" + Save — no cue plays. The sounds come out of the default
       playback device and do not affect the app's mic muting.
-- [ ] Start automatically at login (Windows) adds/removes `ptt-tool` under
-      `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+- [ ] Start automatically at login (Windows) creates/removes the
+      `PushToTalkForAnywhere` logon task in Task Scheduler, configured to run
+      with the highest privileges (`Task Scheduler Library → PushToTalkForAnywhere`,
+      or `schtasks /Query /TN PushToTalkForAnywhere`). The old
+      `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value is removed.
       (Linux: it installs/removes a desktop entry under
       `~/.config/autostart/`; macOS: a LaunchAgent under
       `~/Library/LaunchAgents/`. Verify with the checkbox in Settings →
@@ -365,9 +368,14 @@ ever stalls.)
 
 ## Known limitations (confirm and record, plan §7)
 
-- [ ] Elevated (admin) window focused: hotkey does **not** fire (UIPI)
-      (Windows-only; there is no UIPI equivalent on Linux or macOS — the
-      rdev listeners see all windows; record any gaps you spot).
+- [ ] Elevated (admin) window focused: the hotkey **still fires** — the tray
+      app and `ptt ptt` ask for administrator rights through UAC at start, and
+      the elevated hook sees input over Task Manager, an administrator
+      terminal, etc. (Windows-only; there is no UIPI equivalent on Linux or
+      macOS — the rdev listeners see all windows; record any gaps you spot.)
+      Declining the UAC prompt leaves the app running but the hotkey will not
+      fire over elevated windows; check the log says "running without
+      administrator rights".
 - [ ] Bound key / games with anti-cheat: record results per game.
 - [ ] Drivers/apps that reset mute on their own: record which.
 

@@ -8,6 +8,7 @@
 //! console runs — so the tray and the CLI can never drift apart.
 
 mod app;
+mod autostart;
 mod commands;
 mod overlay;
 mod tray;
@@ -25,10 +26,35 @@ const _: () = assert!(
     "cfg(dev) is active: the window would load devUrl instead of the embedded settings UI"
 );
 
+/// Windows only: UIPI stops a normal-process input hook from seeing keys or
+/// buttons while an elevated window is in front. Restart the app elevated
+/// (the standard UAC prompt) before Tauri starts, so the session's hook can
+/// cover every window. A declined prompt is not fatal: the app carries on
+/// non-elevated and logs the limitation once the logger exists.
+#[cfg(windows)]
+fn ensure_elevated() -> Option<String> {
+    match ptt_cli::elevate::ensure_elevated() {
+        ptt_cli::elevate::Elevation::Relaunched => std::process::exit(0),
+        ptt_cli::elevate::Elevation::AlreadyElevated => None,
+        ptt_cli::elevate::Elevation::Unavailable(reason) => Some(reason),
+    }
+}
+
 fn main() {
+    #[cfg(windows)]
+    let elevation_declined = ensure_elevated();
+
     // Plan §2: rolling file log; the guard must outlive the process.
     if let Some(guard) = ptt_cli::logging::init() {
         std::mem::forget(guard);
+    }
+
+    #[cfg(windows)]
+    if let Some(reason) = elevation_declined {
+        tracing::warn!(
+            "running without administrator rights ({reason}); the push-to-talk key will not \
+             reach windows that run as administrator"
+        );
     }
 
     tauri::Builder::default()

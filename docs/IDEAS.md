@@ -17,4 +17,4 @@ covers Linux (X11) and macOS. Further per-platform polish (Wayland, `.deb` /
   *over the settings window* does nothing and the key is not swallowed
   there either; mouse input and unfocused keyboard input are unaffected)
 - Network features or telemetry (v1 is offline-only, plan §11)
-- Watchdog helper process, elevated-at-login option (M6 stretch, plan §9)
+- Watchdog helper process (M6 stretch, plan §9)

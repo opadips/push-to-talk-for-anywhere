@@ -53,6 +53,19 @@ pub fn run(spec: &crate::cli::PttSpec) -> Result<()> {
     use tracing::{info, warn};
     use windows::Win32::System::Console::SetConsoleCtrlHandler;
 
+    // UIPI: a non-elevated low-level hook sees nothing while an elevated
+    // window has focus. Restart with the `runas` verb (UAC) first; the
+    // already-elevated copy continues below. If elevation is declined the
+    // session still starts, it just cannot see input over elevated windows.
+    match crate::elevate::ensure_elevated() {
+        crate::elevate::Elevation::Relaunched => return Ok(()),
+        crate::elevate::Elevation::AlreadyElevated => {}
+        crate::elevate::Elevation::Unavailable(error) => warn!(
+            "continuing without administrator rights ({error}); the push-to-talk key will not \
+             reach windows that run as administrator"
+        ),
+    }
+
     // Plan §9 M3: one session at a time.
     crate::instance::acquire()?;
 

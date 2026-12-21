@@ -40,7 +40,12 @@ pub fn toggle_binding_label(settings: Config) -> String {
 #[tauri::command]
 pub fn get_devices(state: State<'_, AppState>) -> Result<Vec<DeviceInfo>, String> {
     let config = state.config.lock().unwrap().clone();
-    app::list_devices(&config)
+    let result = app::list_devices(&config);
+    match &result {
+        Ok(devices) => info!("listed {} capture devices", devices.len()),
+        Err(error) => warn!("listing capture devices failed: {error}"),
+    }
+    result
 }
 
 /// Save the form: validate, persist, and apply it to the running session.
@@ -56,10 +61,11 @@ pub async fn save_settings(app: AppHandle, settings: Config) -> Result<Config, S
     })
     .await
     .map_err(|error| error.to_string())?;
-    if outcome.is_ok() {
-        // A save can change the overlay: it applies live, no restart
-        // (overlay design spec).
+    if let Ok(saved) = &outcome {
+        // A save can change the overlay and the start-at-login switch: both
+        // apply live, no restart (overlay design spec).
         crate::overlay::sync_overlay(&app);
+        crate::autostart::sync(&app, saved.app.start_with_windows);
     }
     outcome
 }
